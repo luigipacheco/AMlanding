@@ -2,7 +2,8 @@
 //
 // Robot IDE (opts.interactive): Blender's N sidebar. A vertical tab strip (Animaquina / View) and, in the
 // Animaquina tab, the add-on's own four panels (animaquina/ui/panels.py): Robots, Move, Path, Watch. Each panel
-// collapses; a gear opens its settings (the add-on's Robot / Move / Path Settings popovers); sub-sections collapse
+// collapses; a gear opens its settings in a dialog (the add-on's Robot / Move / Path Settings popovers): what is set
+// up once is a setting, what is changed or used while working stays in the panel; sub-sections collapse
 // like Blender sub-panels.
 // Tutorials: a flat list; the strip of four panel names lights up where the slide's controls live in Animaquina.
 //
@@ -22,6 +23,7 @@
 
 export const TABS = ['ROBOTS', 'MOVE', 'PATH', 'WATCH'];
 const NAMES = { ROBOTS: 'Robots', MOVE: 'Move', PATH: 'Path', WATCH: 'Watch' };
+const SETTINGS = { ROBOTS: 'Robot Settings', MOVE: 'Move Settings', PATH: 'Path Settings', WATCH: 'Watch Settings' };   // as the add-on names them
 const SIDE = ['Item', 'View'];   // the right sidebar; Animaquina's panels have their own sidebar on the left
 const STORE_KEY = 'animaquina.sidebar';
 let uid = 0;
@@ -88,7 +90,7 @@ export class Panel {
     // A rebuild must not move the reader: remember where each sidebar was scrolled and which control had the keyboard.
     const scroll = [this.body, this.leftBody].map(b => b?.scrollTop || 0);
     const focused = Object.entries(this.rows || {}).find(([, r]) => r.row.contains(document.activeElement));
-    const part = focused && [...focused[1].row.querySelectorAll('button, [tabindex="0"]')].indexOf(document.activeElement);
+    const part = focused && [...focused[1].row.querySelectorAll('button, [tabindex="0"], input, select')].indexOf(document.activeElement);
     Object.assign(this, { specs, values, onChange, opts });
     this.foot.textContent = opts.foot || '';
     this.rows = {};
@@ -98,10 +100,11 @@ export class Panel {
     this.el.classList.toggle('sidebar', !!opts.interactive);
     if (opts.interactive) this.buildSidebar(specs);
     else this.buildFlat(specs);
+    if (this.settings?.open) this.fillSettings();      // the settings dialog shows the rows just made
     this.refresh();
     [this.body, this.leftBody].forEach((b, i) => { if (b) b.scrollTop = scroll[i]; });
     if (focused && !focused[0].startsWith('_')) {
-      const row = this.rows[focused[0]]?.row, again = row && [...row.querySelectorAll('button, [tabindex="0"]')];
+      const row = this.rows[focused[0]]?.row, again = row && [...row.querySelectorAll('button, [tabindex="0"], input, select')];
       (again?.[Math.max(0, part)] || again?.[0])?.focus({ preventScroll: true });
     }
   }
@@ -166,6 +169,7 @@ export class Panel {
     // left: Animaquina's panels (Robots / Move / Path / Watch), always there, so Item and Animaquina show together
     this.ensureLeft();
     this.panels = {};
+    this.gearRows = {};          // tab -> the settings rows of that panel, shown in the settings dialog
     for (const tab of TABS) {
       const mine = specs.filter(s => s.tab === tab);
       if (!mine.length) continue;
@@ -187,22 +191,16 @@ export class Panel {
       if (gearSpecs.length) {
         const gear = document.createElement('button');
         gear.className = 'gear';
-        gear.title = `${NAMES[tab]} settings`;
-        gear.setAttribute('aria-label', `${NAMES[tab]} settings`);
+        gear.title = SETTINGS[tab];
+        gear.setAttribute('aria-label', SETTINGS[tab]);
         gear.textContent = '⚙';
+        gear.setAttribute('aria-haspopup', 'dialog');
         const pop = document.createElement('div');
         pop.className = 'gear-pop';
-        pop.innerHTML = `<div class="gear-title">${NAMES[tab]} Settings</div>`;
         pop.append(...rowsFor(gearSpecs));
-        const gk = `gear:${tab}`;
-        const show = on => { pop.hidden = !on; gear.classList.toggle('on', on); gear.setAttribute('aria-expanded', on ? 'true' : 'false'); };
-        show(!!this.state.sub[gk]);
-        gear.addEventListener('click', () => {
-          this.state.sub[gk] = !this.state.sub[gk]; saveState(this.state); show(this.state.sub[gk]);
-          if (this.state.sub[gk]) this.setOpen(tab, true);
-        });
+        this.gearRows[tab] = { pop, title: title ? `${SETTINGS[tab]} · ${title}` : SETTINGS[tab] };
+        gear.addEventListener('click', () => this.openSettings(tab));
         head.appendChild(gear);
-        content.appendChild(pop);
       }
       // main rows, then collapsible sub-panels in the order they appear
       const plain = mine.filter(s => !s.gear && !s.section);
@@ -232,6 +230,35 @@ export class Panel {
       this.panels[tab] = { box, toggle };
       this.applyOpen(tab);
     }
+  }
+
+  /**
+   * A panel's settings, in a dialog over the editor: the panel keeps what is changed or used while working, the
+   * dialog what is set up once. It stays open while its values change (the rows are made again and put back).
+   */
+  openSettings(tab) {
+    if (!this.gearRows?.[tab]) return;
+    if (!this.settings) {
+      const d = this.settings = document.createElement('dialog');
+      d.className = 'settings-dialog';
+      d.innerHTML = '<header><h2></h2><button type="button" class="settings-close" aria-label="Close settings" title="Close · Esc">×</button></header><div class="settings-body"></div><footer><button type="button" class="settings-done">Done</button></footer>';
+      for (const b of d.querySelectorAll('.settings-close, .settings-done')) b.addEventListener('click', () => d.close());
+      d.addEventListener('pointerdown', e => { if (e.target === d) d.close(); });      // a click beside the dialog
+      d.addEventListener('close', () => { this.settingsTab = null; this.onSettings?.(false); });
+      (this.root || document.body).append(d);
+    }
+    this.settingsTab = tab;
+    this.fillSettings();
+    if (!this.settings.open) { this.settings.showModal(); this.onSettings?.(true); }
+  }
+  fillSettings() {
+    const d = this.settings, rows = this.settingsTab && this.gearRows?.[this.settingsTab];
+    if (!d) return;
+    if (!rows) { if (d.open) d.close(); return; }
+    const body = d.querySelector('.settings-body'), at = body.scrollTop;
+    d.querySelector('h2').textContent = rows.title;
+    body.replaceChildren(rows.pop);
+    body.scrollTop = at;
   }
 
   /** The left sidebar (Animaquina's panels), made once. Its header folds it to a strip. */

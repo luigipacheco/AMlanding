@@ -1,5 +1,6 @@
-/* Animaquina design tokens, paper variant: shared by the landing page, the sandbox and the tutorials.
-   Source of the identity: animaquina.com (AMlanding/_sass/main.scss). See sandbox/DESIGN.md. */
+/* Animaquina design tokens: shared by the landing page, the sandbox and the tutorials.
+   Two themes: Paper (light, the default: `:root`) and Ink (dark: `:root[data-theme="dark"]`, the Blender theme made
+   for IML). Source of the identity: animaquina.com (AMlanding/_sass/main.scss). See sandbox/DESIGN.md. */
 @import url("https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Mono:wght@400;700&display=swap");
 
 :root {
@@ -9,11 +10,71 @@
   --color-muted: #6E6E6E;       /* secondary text on paper (the site uses white at 70%) */
   --color-accent: #D9FF00;      /* Animaquina lime: fills only on paper, never text or thin lines */
   --color-on-accent: #000000;
+  --color-accent-dim: #D9FF00;  /* a filled track (a slider's value); the same lime on paper */
+  --color-well: #FAFAFA;        /* the floor of an editor: the node canvas, the timeline's ruler */
+  --color-frame: #000000;       /* frames and rules around things: ink on paper */
+  --color-line: #D9DBDD;        /* quiet dividers inside a frame */
+  --color-border: #BBBBBB;      /* the edge of a field inside a table */
+  --color-seam: #000000;        /* the gap between two editors */
+  --color-focus: #000000;       /* the ring round what has the keyboard */
+  --color-hover: #000000;       /* a control under the pointer: inversion on paper */
+  --color-on-hover: #FFFFFF;
+  --color-tint: rgba(17, 17, 17, .06);   /* a faint wash over whatever is behind */
+  --color-scrim: rgba(0, 0, 0, .25);     /* behind a dialog */
+  --color-danger: #B43C28;      /* an error, in words or as a line */
+  --color-danger-bg: #FFF0E5;
+  --color-on-danger: #872800;
+  --color-warn: #C2410C;
+  /* depth. Paper: hard offset shadows, like ink printed off-register. Ink: soft shadows and a light top edge. */
+  --shadow-raised: 3px 3px 0 rgba(0, 0, 0, .14);          /* what sits on an editor: a node, the viewport's tools */
+  --shadow-lifted: 5px 5px 0 rgba(0, 0, 0, .22);          /* the same, picked up: the selected node */
+  --shadow-float: 4px 4px 0 #000000;                      /* what floats over everything: menus, dialogs */
+  --shadow-bar: 0 1px 0 rgba(0, 0, 0, .06);               /* a bar over what scrolls under it */
+  --shadow-well: inset 0 1px 0 rgba(0, 0, 0, .05);        /* the floor of an editor, a field */
+  --shadow-view: none;                                    /* the edges of the 3D view */
+  --edge-light: none;                                     /* the top edge of a raised surface */
+  --sheen: none;                                          /* a faint light across a raised surface */
+  color-scheme: light;
   --font-display: "Archivo Black", "Arial Black", sans-serif;
   --font-mono: "Space Mono", "JetBrains Mono", ui-monospace, monospace;
   --hairline: 1px;
   --rule: 2px;
   --gutter: clamp(1rem, 2vw, 2rem);
+}
+
+/* Ink: the Blender theme made for IML. Editors #09090A, panels and headers #141417, widgets #1E1E23, outlines
+   #303037, text #E8E8E8, quiet text #8F8F96, lime selection with black text, slider fill #809600. */
+:root[data-theme="dark"] {
+  --color-bg: #141417;
+  --color-surface: #1E1E23;
+  --color-text: #E8E8E8;
+  --color-muted: #8F8F96;
+  --color-accent: #D9FF00;
+  --color-on-accent: #000000;
+  --color-accent-dim: #809600;
+  --color-well: #09090A;
+  --color-frame: #303037;
+  --color-line: #29292F;
+  --color-border: #303037;
+  --color-seam: #000000;
+  --color-focus: #D9FF00;       /* lime may draw on ink: it has the contrast it lacks on paper */
+  --color-hover: #29292F;       /* a control under the pointer lifts a step; it does not invert */
+  --color-on-hover: #FFFFFF;
+  --color-tint: rgba(255, 255, 255, .08);
+  --color-scrim: rgba(0, 0, 0, .6);
+  --color-danger: #FF6B5E;
+  --color-danger-bg: #3A1512;
+  --color-on-danger: #FFB4AB;
+  --color-warn: #E0A04A;
+  --shadow-raised: 0 6px 16px rgba(0, 0, 0, .6), 0 1px 2px rgba(0, 0, 0, .7);
+  --shadow-lifted: 0 14px 30px rgba(0, 0, 0, .75), 0 2px 4px rgba(0, 0, 0, .7);
+  --shadow-float: 0 18px 44px rgba(0, 0, 0, .8), 0 2px 6px rgba(0, 0, 0, .7);
+  --shadow-bar: 0 2px 8px rgba(0, 0, 0, .55);
+  --shadow-well: inset 0 2px 5px rgba(0, 0, 0, .7);
+  --shadow-view: inset 0 0 90px rgba(0, 0, 0, .55);
+  --edge-light: inset 0 1px 0 rgba(255, 255, 255, .07);
+  --sheen: linear-gradient(rgba(255, 255, 255, .045), rgba(255, 255, 255, 0) 70%);
+  color-scheme: dark;
 }
 
 /* ── shared pieces (same names as animaquina.com) ───────── */

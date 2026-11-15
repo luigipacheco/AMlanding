@@ -19,24 +19,54 @@ export const TONES = {
 
 const hexToVec = h => new THREE.Vector3(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255);
 
+// A theme changes what the tones are (core/theme.js): ink is near black on paper, near white on the dark mat.
+const INK = { value: hexToVec(TONES.ink) };        // the edge of a dot: one value, shared by every dot cloud
+const toned = new Set();                            // line and disc materials made from a tone's name: [WeakRef, tone]
+const track = (made, tone) => { if (Object.hasOwn(TONES, tone)) toned.add([new WeakRef(made), tone]); return made; };
+/** Give tones new colours ({ ink: '#e8e8e8', ... }); everything already drawn with them follows. */
+export function retone(tones, { rim = 0 } = {}) {
+  Object.assign(TONES, tones);
+  RIM.value = rim;
+  INK.value = hexToVec(TONES.ink);
+  for (const [key, made] of Object.entries(materials)) {
+    const tone = key.startsWith('ghost:') ? key.split(':')[1] : key;
+    if (Object.hasOwn(TONES, tone)) made.uniforms.color.value = hexToVec(TONES[tone]);
+  }
+  for (const entry of toned) {
+    const made = entry[0].deref();
+    if (made) made.color.set(TONES[entry[1]]); else toned.delete(entry);
+  }
+}
+
 const VERT = `
 varying vec3 vN;
 void main() {
   vN = normalize(normalMatrix * normal);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
+// Flat colour with form: a key light from where the shadows come from (the stage's sun), wrapped so no side goes
+// black, a little fill from the eye, a soft highlight, and on a dark world a light edge so shapes stand off it.
 const FRAG = `
 uniform vec3 color;
+uniform vec3 sun;
+uniform float rim;
 varying vec3 vN;
 void main() {
-  float d = dot(normalize(vN), normalize(vec3(0.0, 0.6, 1.0)));
-  gl_FragColor = vec4(color * mix(0.55, 1.0, d * 0.5 + 0.5), 1.0);
+  vec3 n = normalize(vN);
+  vec3 l = normalize((viewMatrix * vec4(sun, 0.0)).xyz);
+  float key = dot(n, l) * 0.5 + 0.5;
+  float shade = mix(0.36, 1.0, key * key) * mix(0.84, 1.0, n.z * 0.5 + 0.5);
+  float shine = pow(max(dot(n, normalize(l + vec3(0.0, 0.0, 1.0))), 0.0), 48.0) * 0.14;
+  float edge = pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0) * rim;
+  gl_FragColor = vec4(color * shade + vec3(shine + edge), 1.0);
 }`;
+const SUN = { value: new THREE.Vector3(0.6, 1.8, 4.0).normalize() };   // as core/theme.js SUN: the stage's light
+const RIM = { value: 0 };
 
 const materials = {};
 export function material(tone) {
   if (!materials[tone]) {
-    materials[tone] = new THREE.ShaderMaterial({ uniforms: { color: { value: hexToVec(TONES[tone] || tone) } }, vertexShader: VERT, fragmentShader: FRAG });
+    materials[tone] = new THREE.ShaderMaterial({ uniforms: { color: { value: hexToVec(TONES[tone] || tone) }, sun: SUN, rim: RIM }, vertexShader: VERT, fragmentShader: FRAG });
   }
   return materials[tone];
 }
@@ -46,7 +76,7 @@ export function material(tone) {
 const GHOST_FRAG = FRAG.replace('uniform vec3 color;', 'uniform vec3 color;\nuniform float alpha;').replace(/, 1\.0\);(\s*\})\s*$/, ', alpha);$1');
 export function ghostMaterial(tone, alpha = 0.4) {
   const key = `ghost:${tone}:${alpha}`;
-  materials[key] ||= new THREE.ShaderMaterial({ uniforms: { color: { value: hexToVec(TONES[tone] || tone) }, alpha: { value: alpha } },
+  materials[key] ||= new THREE.ShaderMaterial({ uniforms: { color: { value: hexToVec(TONES[tone] || tone) }, alpha: { value: alpha }, sun: SUN, rim: RIM },
     vertexShader: VERT, fragmentShader: GHOST_FRAG, transparent: true });
   return materials[key];
 }
@@ -178,9 +208,9 @@ export function matrix4(M, target = new THREE.Matrix4()) {
 /** A polyline (1px). dashed: for "this is not where the tool goes straight" paths. setPoints(list of [x,y,z]). */
 export function polyline(tone = 'ink', dashed = false) {
   const geo = new THREE.BufferGeometry();
-  const mat = dashed
+  const mat = track(dashed
     ? new THREE.LineDashedMaterial({ color: TONES[tone] || tone, dashSize: 0.02, gapSize: 0.015 })
-    : new THREE.LineBasicMaterial({ color: TONES[tone] || tone });
+    : new THREE.LineBasicMaterial({ color: TONES[tone] || tone }), tone);
   const line = new THREE.Line(geo, mat);
   line.frustumCulled = false;
   line.setPoints = pts => {
@@ -213,12 +243,13 @@ void main() {
   gl_PointSize = size;
 }`;
 const DOT_FRAG = `
+uniform vec3 ink;
 varying vec3 vFill;
 varying float vEdge;
 void main() {
   vec2 p = abs(gl_PointCoord - 0.5) * 2.0;
   float d = max(p.x, p.y);
-  if (vEdge > 0.5 && d > 0.62) { gl_FragColor = vec4(0.067, 0.067, 0.067, 1.0); return; }
+  if (vEdge > 0.5 && d > 0.62) { gl_FragColor = vec4(ink, 1.0); return; }
   gl_FragColor = vec4(vFill, 1.0);
 }`;
 /** n square dots (screen-sized). set(i, [x,y,z], hexFill, sizePx, edged). Call commit() after a batch. */
@@ -229,7 +260,7 @@ export function dots(n) {
   geo.setAttribute('fill', new THREE.BufferAttribute(fill, 3));
   geo.setAttribute('size', new THREE.BufferAttribute(size, 1));
   geo.setAttribute('edge', new THREE.BufferAttribute(edge, 1));
-  const pts = new THREE.Points(geo, new THREE.ShaderMaterial({ vertexShader: DOT_VERT, fragmentShader: DOT_FRAG }));
+  const pts = new THREE.Points(geo, new THREE.ShaderMaterial({ uniforms: { ink: INK }, vertexShader: DOT_VERT, fragmentShader: DOT_FRAG }));
   pts.frustumCulled = false;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   pts.set = (i, p, hex, px, edged) => {
@@ -245,7 +276,7 @@ export function dots(n) {
 /** A flat filled disc or ring on the floor (z just above 0). opacity < 1 for zones. */
 export function disc(tone, { inner = 0, opacity = 1 } = {}) {
   const geo = inner > 0 ? new THREE.RingGeometry(inner, 1, 96) : new THREE.CircleGeometry(1, 96);
-  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: TONES[tone] || tone, transparent: opacity < 1, opacity, depthWrite: false }));
+  const mesh = new THREE.Mesh(geo, track(new THREE.MeshBasicMaterial({ color: TONES[tone] || tone, transparent: opacity < 1, opacity, depthWrite: false }), tone));
   mesh.renderOrder = -1;
   return mesh;
 }

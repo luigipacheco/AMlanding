@@ -5,6 +5,8 @@ let graphs = null;
 export function setGraphParser(g) { graphs = g; }
 const parseGraph = source => { if (!graphs) throw new Error('This project has Nodes objects: open it in the Robot IDE'); return graphs.parseGraph(source); };
 const defaultGraph = () => graphs?.defaultGraph() ?? { nodes: [{ id: 'n1', kind: 'output', x: 320, y: 40, params: {} }], links: [] };
+// Node groups (core/nodes/groups.js) come with the graph checks: the Robot IDE gives both (core/app.js).
+const parseNodeGroups = source => { if (!graphs?.parseNodeGroups) throw new Error('This project has node groups: open it in the Robot IDE'); return graphs.parseNodeGroups(source); };
 const MAX_IMPORT_FACES = 200000;   // as core/mesh-import.js
 
 export const MAX_PROJECT_BYTES = 32_000_000;   // imported meshes make projects large
@@ -52,6 +54,10 @@ export function parseProject(text, robotIds) {
   if (source.objects !== undefined && source.objects !== null) out.objects = parseObjects(source.objects);
   if (source.assets !== undefined && source.assets !== null) out.assets = parseAssets(source.assets);
   if (source.timeline !== undefined && source.timeline !== null) out.timeline = parseTimeline(source.timeline);
+  if (source.nodeGroups !== undefined && source.nodeGroups !== null) {
+    out.nodeGroups = parseNodeGroups(source.nodeGroups);
+    graphs.syncGroupUsers(out);       // a Group node's sockets are its group's, whatever the file says
+  }
   if (source.texts !== undefined && source.texts !== null) out.texts = parseTexts(source.texts);
   if (source.collections !== undefined && source.collections !== null) out.collections = parseCollections(source.collections);
   if (typeof source.playhead === 'number' && Number.isFinite(source.playhead) && source.playhead >= 0) out.playhead = Math.min(source.playhead, out.timeline?.end ?? 3600);
@@ -77,7 +83,7 @@ export function parseProject(text, robotIds) {
  * data.ids, so the id of something deleted is not given to the next thing made: references to the deleted one
  * (path chains, timeline tasks, Object Info) stay broken instead of quietly pointing at the newcomer.
  */
-const ID_KINDS = ['o', 'r', 't', 'x', 'c'];
+const ID_KINDS = ['o', 'r', 't', 'x', 'c', 'g'];
 export function nextId(data, kind, used) {
   const ids = data.ids ||= {};
   const n = Math.max(ids[kind] || 0, ...used.map(id => +id.slice(1))) + 1;
@@ -296,7 +302,8 @@ export class ProjectStore {
   /** Ids of the imported files some Import Mesh node still uses. */
   usedAssets() {
     const used = new Set();
-    for (const o of this.data.objects || []) for (const n of o.graph?.nodes || []) if (n.kind === 'import_mesh' && n.params.asset) used.add(n.params.asset);
+    const graphsOf = [...(this.data.objects || []).map(o => o.graph), ...(this.data.nodeGroups || []).map(g => g.graph)];
+    for (const graph of graphsOf) for (const n of graph?.nodes || []) if (n.kind === 'import_mesh' && n.params.asset) used.add(n.params.asset);
     return used;
   }
 

@@ -1,14 +1,26 @@
-// The 3D view: white background, desk-mat floor, an isometric camera you can orbit,
-// and labels drawn as HTML on top.
+// The 3D view: a background, a desk-mat floor, an isometric camera you can orbit,
+// and labels drawn as HTML on top. The colours are the theme's (core/theme.js, setWorld): white paper,
+// or the black world and graphite cutting mat of the Blender theme made for IML.
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { SUN } from './theme.js';
 
 THREE.Object3D.DEFAULT_UP.set(0, 0, 1);   // robots are Z-up
 
-// Light desk mat: white, thin grey lines every 10 cm, darker every 50 cm.
+// The desk mat: a base colour, thin lines every 10 cm, stronger ones every 50 cm; on the cutting mat also a small
+// cross in the middle of every 50 cm square and every other square a shade darker (Blender's "Prototype measurement
+// grid": Crosshairs, Checker Contrast).
 const FLOOR_FRAG = `
+uniform vec3 uBase;
+uniform vec3 uMinor;
+uniform vec3 uMajor;
+uniform float uChecker;
+uniform float uCross;
+uniform vec3 uBack;
+uniform float uPool;
+uniform vec2 uCentre;
 varying vec2 vW;
 float grid(vec2 p, float s) {
   vec2 c = p / s;
@@ -18,9 +30,18 @@ float grid(vec2 p, float s) {
 void main() {
   float minor = grid(vW, 0.1) * clamp(1.5 - fwidth(vW.x) * 40.0, 0.0, 1.0);
   float major = grid(vW, 0.5);
-  vec3 c = vec3(1.0);
-  c = mix(c, vec3(0.945, 0.95, 0.955), minor);
-  c = mix(c, vec3(0.87, 0.88, 0.89), major);
+  vec2 cell = vW / 0.5;
+  float near = clamp(1.5 - fwidth(vW.x) * 40.0, 0.0, 1.0);                     // fades out when the mat is far away
+  vec2 f = abs(fract(cell) - 0.5);                                              // from the middle of the square
+  vec2 w = fwidth(cell);
+  float cross = max((1.0 - smoothstep(0.004, 0.004 + w.y, f.y)) * step(f.x, 0.065), (1.0 - smoothstep(0.004, 0.004 + w.x, f.x)) * step(f.y, 0.065));
+  vec3 c = uBase * (1.0 - uChecker * mod(floor(cell.x) + floor(cell.y), 2.0) * near);
+  c = mix(c, uMinor, minor);
+  c = mix(c, uMajor, max(major, cross * uCross * near));
+  // depth: the mat is lit where the work is and falls away into the background
+  float away = length(vW - uCentre);
+  c *= 1.0 - uPool * smoothstep(0.4, 5.0, away);
+  c = mix(c, uBack, smoothstep(3.0, 11.0, away));
   gl_FragColor = vec4(c, 1.0);
 }`;
 const FLOOR_VERT = `
@@ -31,7 +52,29 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * w;
 }`;
 
+const rgb = hex => new THREE.Vector3(parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255);
+
 export class Stage {
+  /** The 3D world's colours (core/theme.js): { background, floor, minor, major, checker, cross }. */
+  setWorld(world) {
+    this.scene.background.set(world.background);
+    const u = this.floor.material.uniforms;
+    u.uBase.value = rgb(world.floor); u.uMinor.value = rgb(world.minor); u.uMajor.value = rgb(world.major);
+    u.uChecker.value = world.checker; u.uCross.value = world.cross;
+    u.uBack.value = rgb(world.background); u.uPool.value = world.pool ?? 0;
+    this.catcher.material.opacity = world.shadow ?? 0.2;
+    this.invalidate();
+  }
+
+  /** Before a frame: the light and the lit pool of the mat follow what is looked at; solid shapes cast shadows. */
+  light() {
+    const t = this.controls.target;
+    this.sun.position.set(t.x + SUN[0], t.y + SUN[1], t.z + SUN[2]);
+    this.sun.target.position.copy(t); this.sun.target.updateMatrixWorld();
+    this.floor.material.uniforms.uCentre.value.set(t.x, t.y);
+    this.scene.traverse(o => { if (o.isMesh && o !== this.floor && o !== this.catcher) o.castShadow = !o.material?.transparent; });
+  }
+
   constructor(root) {
     this.root = root;
     this.scene = new THREE.Scene();
@@ -65,10 +108,22 @@ export class Stage {
     };
     this.renderer.domElement.addEventListener('pointerdown', this.onPointer, true);
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShaderMaterial({ vertexShader: FLOOR_VERT, fragmentShader: FLOOR_FRAG }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShaderMaterial({ vertexShader: FLOOR_VERT, fragmentShader: FLOOR_FRAG,
+      uniforms: { uBase: { value: rgb('#ffffff') }, uMinor: { value: rgb('#f1f2f4') }, uMajor: { value: rgb('#dee0e3') }, uChecker: { value: 0 }, uCross: { value: 0 },
+        uBack: { value: rgb('#ffffff') }, uPool: { value: 0 }, uCentre: { value: new THREE.Vector2() } } }));
     floor.position.z = -0.001;
     this.scene.add(floor);
     this.floor = floor;
+
+    // Depth: one light (core/theme.js SUN) throws the shadows of the robot and the objects onto the mat. The shapes
+    // themselves are shaded in core/draw.js from the same direction; only this plane, just above the mat, takes shadows.
+    this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.sun = new THREE.DirectionalLight(0xffffff, 1);
+    this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0005; this.sun.shadow.normalBias = 0.01;
+    Object.assign(this.sun.shadow.camera, { left: -2.4, right: 2.4, top: 2.4, bottom: -2.4, near: 0.1, far: 14 });
+    this.catcher = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShadowMaterial({ opacity: 0.2 }));
+    this.catcher.position.z = 0.0004; this.catcher.receiveShadow = true;
+    this.scene.add(this.sun, this.sun.target, this.catcher);
 
     this.insets = () => ({ left: 0, right: 0 });
     this.shot = { target: [0, 0, 0.4], height: 2.4, dir: [-0.6, 0.6, 0.5] };
@@ -143,6 +198,7 @@ export class Stage {
 
   render() {
     const changed = this.controls.update();
+    this.light();
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
     return changed;
@@ -154,6 +210,7 @@ export class Stage {
     this.controls.removeEventListener('change', this.onChange);
     this.controls.dispose();
     this.floor.geometry.dispose(); this.floor.material.dispose();
+    this.catcher.geometry.dispose(); this.catcher.material.dispose(); this.sun.shadow.map?.dispose();
     this.scene.clear(); this.renderer.dispose();
     this.renderer.domElement.remove(); this.labels.domElement.remove();
   }

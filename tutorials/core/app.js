@@ -18,29 +18,34 @@ import { Stage, isoView } from './stage.js';
 import { RobotView, createModelAssets } from './robot-view.js';
 import { Panel } from './panel.js';
 import { Hud } from './hud.js';
-import { dispose, retainDrawingResources, releaseDrawingResources, matrix4 } from './draw.js';
+import { dispose, retainDrawingResources, releaseDrawingResources, matrix4, retone } from './draw.js';
+import { storedTheme, setTheme } from './theme.js';
 import * as m from './mat.js';
 // The Robot IDE's editors load only for the IDE (loadEditorModules, called by apps/workspace.js), so a tutorial
 // never loads them and can be published without them.
-let RobotRegistry, SceneObjects, NodeEditor, NavGizmo, attachSearch, Timeline, TimelineUI, AreaManager, WORKSPACE_NAMES = [];
+let retoneObjects = null;
+let RobotRegistry, SceneObjects, NodeEditor, NavGizmo, attachSearch, Timeline, TimelineUI, AreaManager, ScriptRuntime, Collections, TextEditor, WORKSPACE_NAMES = [];
 export async function loadEditorModules() {
-  const [registry, objects, nodeEditor, gizmo, search, timeline, timelineUI, areas, layout, graph, document] = await Promise.all([
+  const [registry, objects, nodeEditor, gizmo, search, timeline, timelineUI, areas, layout, graph, document, scripts, groups, collections, textEditor] = await Promise.all([
     import('./registry.js'), import('./scene-objects.js'), import('./node-editor.js'), import('./nav-gizmo.js'),
     import('./search-menu.js'), import('./timeline.js'), import('./timeline-ui.js'), import('./areas.js'), import('./layout.js'),
-    import('./nodes/graph.js'), import('./document.js'),
+    import('./nodes/graph.js'), import('./document.js'), import('./script-runtime.js'), import('./nodes/groups.js'),
+    import('./collections.js'), import('./text-editor.js'),
   ]);
-  ({ RobotRegistry } = registry); ({ SceneObjects } = objects); ({ NodeEditor } = nodeEditor); ({ NavGizmo } = gizmo);
+  ({ ScriptRuntime } = scripts); ({ Collections } = collections); ({ TextEditor } = textEditor);
+  ({ RobotRegistry } = registry); ({ SceneObjects, retoneObjects } = objects); ({ NodeEditor } = nodeEditor); ({ NavGizmo } = gizmo);
   ({ attachSearch } = search); ({ Timeline } = timeline); ({ TimelineUI } = timelineUI); ({ AreaManager } = areas);
   ({ WORKSPACE_NAMES } = layout);
-  document.setGraphParser(graph);                 // project files with Nodes objects need the node graph checks
+  document.setGraphParser({ ...graph, ...groups });   // project files with Nodes objects need the node graph checks, and node groups
 }
 import { ProjectStore, MAX_PROJECT_BYTES, MAX_OBJECTS, MAX_ROBOTS, parseProject } from './document.js';
+const STOP_TIP = 'Stop every connected robot now · Shift+Esc (Esc alone while a robot moves)';
+const MOTION_ARM_MS = 700;        // a robot-motion confirmation takes no answer this soon after it opens
+const MOTION_EXPIRE_MS = 30000;   // and gives up after this long
 // The Robot IDE's own shortcut sheet (tutorials keep theirs, below).
-const IDE_HELP = '<h2>Shortcuts</h2><p>The editor under the pointer has the keyboard, as in Blender. While you type in a field, keys go to the field.</p><p><strong>3D Viewport</strong> · Middle mouse, or left drag on a trackpad: orbit · Shift + drag: pan · wheel: zoom · Numpad 1 / 3 / 7: front / right / top (Ctrl: opposite) · Numpad 5: projection · Home: frame all · Numpad . : frame selected.</p><p>Shift+A: add · G / R: move / rotate (X Y Z: axis, again: local, again: free; Shift + axis: plane; type a value) · Enter or click: confirm · Esc or right click: cancel · X: delete (asks) · Delete: delete at once · Tab: show the nodes of the selected Nodes object · T: toolbar · N: Item / View.</p><p><strong>Node Editor</strong> · Shift+A: add · drag a socket: link · X: delete · Shift+D: duplicate · A: select all · Home: frame.</p><p><strong>Timeline</strong> · Space: play / pause, from any editor · drag a task or its ends · X: delete the task (asks) · Home: to the start.</p><p>Ctrl+Space: maximize the area under the pointer · Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z: undo, redo. Everything edits the offline scene.</p><form method="dialog"><button>Close</button></form>';
+const IDE_HELP = '<h2>Shortcuts</h2><p>The editor under the pointer has the keyboard, as in Blender. While you type in a field, keys go to the field.</p><p><strong>3D Viewport</strong> · Middle mouse, or left drag on a trackpad: orbit · Shift + drag: pan · wheel: zoom · Numpad 1 / 3 / 7: front / right / top (Ctrl: opposite) · Numpad 5: projection · Home: frame all · Numpad . : frame selected.</p><p>Shift+A: add · G / R: move / rotate (X Y Z: axis, again: local, again: free; Shift + axis: plane; type a value) · Enter or click: confirm · Esc or right click: cancel · X: delete (asks) · Delete: delete at once · Tab: show the nodes of the selected Nodes object · T: toolbar · N: Item / View.</p><p><strong>Node Editor</strong> · Shift+A: add · drag a socket: link · X: delete · Shift+D: duplicate · A: select all · Home: frame.</p><p><strong>Timeline</strong> · Space: play / pause, from any editor · drag a task or its ends · X: delete the task (asks) · Home: to the start.</p><p><strong>Real robots</strong> · Stop in the top bar, or Shift+Esc, stops every connected robot from anywhere (Esc alone while a robot moves). Moving a robot asks first, at the top of the window: Enter does not confirm it.</p><p>Ctrl+Space: maximize the area under the pointer · Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z: undo, redo. Everything edits the offline scene.</p><form method="dialog"><button>Close</button></form>';
 import { RenderLoop } from './render-loop.js';
 import { editorAction, viewportAction, GLOBAL_ACTIONS } from './keymap.js';
-import { Collections } from './collections.js';
-import { TextEditor } from './text-editor.js';
 import { TargetTransform } from './transform.js';
 
 export class App {
@@ -100,7 +105,9 @@ export class App {
       // Robot IDE: many robots, each in its own collection (core/registry.js)
       this.registry = new RobotRegistry(this);
       this.registry.ensure(rid);
+      this.scripts = new ScriptRuntime({ onChange: () => this.scriptsChanged() });   // Script nodes (Python, in a worker)
       this.objects = new SceneObjects(this);   // Shift+A shapes
+      this.applyTheme(storedTheme(), { remember: false });   // Paper or Ink, as this browser was left (the Robot IDE only)
       this.timeline = new Timeline(this);      // tasks in time, one track per robot
       this.robot = this.registry.def(this.registry.active);
     } else this.robot = this.robots.find(r => r.id === rid) || this.robots[0];
@@ -116,6 +123,16 @@ export class App {
       else this.loop.invalidate();
     };
     window.addEventListener('keydown', this.onKey);   // whole page: shortcuts work before the viewport is clicked
+    // Stop is not a shortcut of any editor: it is caught first (capture), so it works from a text field, a menu or a
+    // dialog. Shift+Esc always stops; Esc alone stops while a robot is moving, unless Esc is cancelling a transform
+    // or closing a menu just then.
+    this.onStopKey = e => {
+      if (e.key !== 'Escape' || !this.live) return;
+      if (e.shiftKey) { e.preventDefault(); e.stopPropagation(); this.stopRobots(); return; }
+      if (this.live.busy && !this.transform?.active && !this.root.querySelector('.add-menu:not([hidden])')) this.stopRobots();
+    };
+    window.addEventListener('keydown', this.onStopKey, true);
+    this.bridge?.addEventListener('change', this.onBridgeForStop = () => this.syncStop());
     window.addEventListener('hashchange', this.onHash);
     document.addEventListener('visibilitychange', this.onVisibility);
     this.hud.pager.querySelector('.prev').onclick = () => this.go(this.index - 1);
@@ -353,6 +370,9 @@ export class App {
       view3d: view, properties: this.panel.el, animaquina: this.panel.leftEl,
       timeline: this.timelineUI.root, nodes: this.nodeEditor.root,
       spreadsheet: this.nodeEditor.sheet.root, outliner: this.collections.root, text: this.textEditor.root,
+    }, {
+      // each editor's bar goes into its area's header: one header per area
+      timeline: this.timelineUI.head, nodes: this.nodeEditor.head, spreadsheet: this.nodeEditor.sheet.head, text: this.textEditor.bar,
     });
     this.nodeEditor.root.hidden = false;
     this.collections.render(); this.textEditor.render();   // built after the first restore: draw them once now
@@ -404,7 +424,12 @@ export class App {
     const b = a => this.toolbar?.querySelector?.(`.topbar [data-action="${a}"]`);
     b('panel')?.classList.toggle('on', this.areas ? this.areas.has('properties') : this.panel.visible);
     b('panelLeft')?.classList.toggle('on', this.areas ? this.areas.has('animaquina') : this.panel.leftVisible);
-    for (const n of WORKSPACE_NAMES) b(`ws:${n}`)?.classList.toggle('on', this.areas?.workspace === n);
+    for (const n of WORKSPACE_NAMES) {
+      const tab = b(`ws:${n}`); if (!tab) continue;
+      const changed = !!this.areas?.isChanged(n);
+      tab.classList.toggle('on', this.areas?.workspace === n); tab.classList.toggle('ws-changed', changed);
+      tab.title = changed ? `${n} workspace · you changed its layout: right-click to reset it` : `${n} workspace`;
+    }
   }
 
   /** The playhead moved (scrub or playback): every robot to its pose at that time. */
@@ -504,6 +529,8 @@ export class App {
       rotate: ['Rotate target', () => { this.stage.renderer.domElement.focus(); this.transform.start('rotate'); }],
       retry: ['Retry model', () => { this.view.loadModel(this.robot.model); }],
       help: ['Shortcuts', () => this.help.showModal()],
+      stopRobots: ['Stop', () => this.stopRobots()],
+      theme: ['Theme', () => this.applyTheme(this.theme === 'dark' ? 'light' : 'dark')],
       frame: ['Frame', () => this.frameAll()],
       add: ['Add', b => { const r = b.getBoundingClientRect(); this.openAddMenu([r.left, r.bottom + 4]); }],
     };
@@ -537,10 +564,24 @@ export class App {
         el.append(...g.map(([a, label, tip]) => button(a, label, tip)));
         bar.appendChild(el);
       }
+      // a workspace tab, right-click: back to the layout it ships with (Blender: right-click a workspace tab)
+      for (const n of WORKSPACE_NAMES) {
+        bar.querySelector(`[data-action="ws:${n}"]`)?.addEventListener('contextmenu', e => {
+          e.preventDefault();
+          if (!this.areas?.isChanged(n)) { this.notice(`${n} has its own layout already`); return; }
+          this.areas.resetWorkspace(n); this.syncPanelButtons(); this.notice(`${n} is back to its own layout`);
+        });
+      }
       const right = document.createElement('div'); right.className = 'topbar-group topbar-right';
       // the two sidebars: Animaquina's panels (left) and Item / View (right, N as in Blender)
+      // Stop for every connected robot: here, where no workspace, folded panel or maximized area hides it
+      this.stopButton = button('stopRobots', 'Stop', STOP_TIP);
+      this.stopButton.classList.add('stop-robots'); this.stopButton.setAttribute('aria-label', STOP_TIP);
+      right.append(this.stopButton);
+      this.themeButton = button('theme', '\u25d0', 'Theme: Paper (light) or Ink (dark)');
+      this.themeButton.setAttribute('aria-pressed', String(this.theme === 'dark'));
       right.append(button('panel', '\u25e7', 'Show / hide Item / View (left) · N'), button('panelLeft', '\u25e8', 'Show / hide the Animaquina panels (right)'),
-        button('help', '?', 'Shortcuts'));
+        this.themeButton, button('help', '?', 'Shortcuts'));
       bar.append(this.message, right);
       this.root.append(bar, this.file = document.createElement('input'));
     } else {
@@ -579,6 +620,7 @@ export class App {
     this.help.innerHTML = ws ? IDE_HELP : '<h2>Viewport shortcuts</h2><p>Middle mouse, or left drag on a trackpad: orbit · Shift + drag: pan · wheel / Ctrl + middle mouse: zoom.</p><p>N: panel · Numpad 1 / 3 / 7: front / right / top (Ctrl: opposite) · Numpad 5: projection · Home: frame all · Numpad decimal: frame target.</p><p>G / R: move / rotate the active TCP target. X / Y / Z: axis; repeat for local, repeat again to release. Shift + axis: plane. Type mm / cm / m or deg / rad; defaults are mm and degrees.</p><p>Enter / left click: confirm · Esc / right click: cancel · Ctrl/Cmd + Z: undo · Ctrl/Cmd + Shift + Z: redo. These edit offline state.</p><p>Shortcuts work anywhere on the page except while typing in a field. Learn: arrows or PageUp/PageDown change slides. P and V remain presentation aliases.</p><form method="dialog"><button>Close</button></form>';
     if (ws) this.root.append(this.help);
     else this.root.append(this.toolbar, this.file, this.message, this.help);
+    this.syncStop();
     this.syncHistory();
   }
 
@@ -643,12 +685,98 @@ export class App {
       return true;
     });
   }
+  /**
+   * Paper (light) or Ink (dark): the page's tokens (core/tokens.css), and the 3D world's colours, which CSS does not
+   * reach: the background and mat (stage), the tones things are drawn with (draw.js), the ink of object edges.
+   */
+  applyTheme(name, { remember = true } = {}) {
+    const theme = setTheme(name, { remember });
+    this.theme = theme.name;
+    retone(theme.tones, theme.world);
+    this.stage.setWorld(theme.world);
+    retoneObjects?.(theme.tones.ink);
+    this.themeButton?.setAttribute('aria-pressed', String(theme.name === 'dark'));
+    if (remember) this.notice(`Theme: ${theme.label}`);
+    this.stage.invalidate();
+  }
+
+  /** A Script node's answer (or its status) arrived: work the graphs out again, once, after whatever is going on. */
+  scriptsChanged() {
+    if (this.scriptsDue) return;
+    this.scriptsDue = setTimeout(() => {
+      this.scriptsDue = null;
+      if (this.disposed) return;
+      this.objects?.sync(); this.refreshScene?.(); this.nodeEditor?.showResult(); this.stage.invalidate();
+    }, 0);
+  }
+
+  // ── real robots: Stop, and the confirmation before a robot moves ────────────────────
+  /** The top bar's Stop: lit while a robot is connected through this page, usable whenever the Bridge is paired. */
+  syncStop() {
+    const b = this.stopButton; if (!b) return;
+    const paired = !!this.bridge?.credentials, armed = !!this.live?.armed;
+    b.disabled = !paired && !armed;
+    b.classList.toggle('on', armed);
+    b.title = b.disabled ? 'Stop every connected robot · no robot is connected (Robots > Connect)' : STOP_TIP;
+  }
+
+  /** Stop every connected robot now. `say` also gets the outcome (the panels' status lines). */
+  stopRobots(say) {
+    if (!this.live) return;
+    this.closeMotionConfirm();                       // a "Run?" still open must not outlive a stop
+    const tell = text => { this.notice(text); say?.(text); };
+    tell('Stopping every robot…');
+    this.live.stopAll().then(({ text }) => tell(text), error => tell(`STOP FAILED: ${error.message} · use the pendant or the E-stop`));
+  }
+
+  /**
+   * The confirmation before anything that moves a real robot. It is not the delete confirmation (confirm, below):
+   * that one puts its only button under the pointer with the keyboard on it, so the second click of a double click,
+   * or an Enter meant for something else, answers it. This one opens in a fixed place at the top of the window,
+   * with the keyboard on Cancel; it takes no answer for the first 0.7 s (a click already on its way does not land);
+   * Enter never confirms (Space on the button, after Tab, does); it gives up after 30 s; Esc and Stop cancel it.
+   */
+  confirmMotion(verb, text, run) {
+    this.closeMotionConfirm(); this.closeConfirm();
+    const box = this.motionEl = document.createElement('div');
+    box.className = 'motion-confirm'; box.setAttribute('role', 'alertdialog'); box.setAttribute('aria-label', `${verb}: confirm`);
+    const title = document.createElement('strong'); title.textContent = `${verb}?`;
+    const body = document.createElement('p'); body.textContent = text;
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel · Esc';
+    const go = document.createElement('button'); go.type = 'button'; go.className = 'go'; go.textContent = verb;
+    go.setAttribute('aria-disabled', 'true');
+    const row = document.createElement('div'); row.className = 'motion-buttons'; row.append(cancel, go);
+    box.append(title, body, row);
+    const readyAt = performance.now() + MOTION_ARM_MS;
+    const armed = setTimeout(() => go.removeAttribute('aria-disabled'), MOTION_ARM_MS);
+    const expire = setTimeout(() => { this.closeMotionConfirm(); this.notice(`${verb}: not confirmed in ${MOTION_EXPIRE_MS / 1000} s, nothing was sent`); }, MOTION_EXPIRE_MS);
+    this.motionTimers = [armed, expire];
+    cancel.onclick = () => { this.closeMotionConfirm(); this.notice(`${verb}: cancelled, nothing was sent`); };
+    go.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });   // Enter never moves a robot
+    go.onclick = () => {
+      if (performance.now() < readyAt) return;                                            // too soon to be an answer
+      this.closeMotionConfirm(); run();
+    };
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !e.shiftKey) { e.preventDefault(); cancel.click(); }
+      e.stopPropagation();                                                                // no editor shortcut from here
+    });
+    this.root.append(box);
+    cancel.focus({ preventScroll: true });
+  }
+  closeMotionConfirm() {
+    if (!this.motionEl) return;
+    this.motionTimers?.forEach(clearTimeout);
+    this.motionEl.remove(); this.motionEl = null;
+    this.focusHover();
+  }
+
   /** X: ask first, as Blender does (Delete does it at once; both are one undo step). */
   confirmDelete(at) { const o = this.objects?.selected; if (o) this.confirm(`Delete ${o.name}`, () => this.deleteSelected(), at); }
 
   /**
    * Blender's confirmation: a one-button menu under the pointer. Enter or a click does it; Esc, or a click
-   * anywhere else, does not.
+   * anywhere else, does not. For deletes (undoable) only: never for robot motion, which uses confirmMotion.
    */
   confirm(label, run, at = this.lastPointer) {
     this.closeConfirm();
@@ -695,7 +823,7 @@ export class App {
     const area = this.hoverArea;
     if (!area?.isConnected || this.transform?.active) return;
     const at = document.activeElement;
-    if (at?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .add-menu, dialog')) return;
+    if (at?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .add-menu, .motion-confirm, dialog')) return;
     if (at !== area && area.contains(at)) return;                       // already in this area (a field, the editor itself)
     const editor = { view3d: this.stage.renderer.domElement, nodes: this.nodeEditor?.root, timeline: this.timelineUI?.root }[this.hoverType]
       || area.querySelector('.attribute-table:not([hidden])') || area;
@@ -811,6 +939,7 @@ export class App {
 
   dispose() {
     if (this.disposed) return; this.disposed = true;
+    clearTimeout(this.scriptsDue); this.scripts?.dispose();
     this.program?.dispose();
     this.live?.dispose();
     this.bridge?.dispose();
@@ -824,6 +953,9 @@ export class App {
     }
     this.transform?.dispose(); this.loop.dispose();
     window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('keydown', this.onStopKey, true);
+    this.bridge?.removeEventListener('change', this.onBridgeForStop);
+    this.closeMotionConfirm?.();
     window.removeEventListener('hashchange', this.onHash);
     document.removeEventListener('visibilitychange', this.onVisibility);
     if (this.group) dispose(this.group);

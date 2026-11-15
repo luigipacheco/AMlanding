@@ -61,14 +61,16 @@ export function simulate(chain, points, R, { tool = null, seed = chain.clamp(new
 
 /**
  * Dense, evenly spread samples along a polyline (m), keeping every original point (corners stay sharp).
- * Segments are split so no step is longer than `step`, or longer if the whole path would need more than `max`.
- * With quaternions, travel also samples the shortest rotation at 5 degree intervals, within the same budget.
- * With more original points than `max`, every k-th one is kept first (and the last).
+ * Only gaps longer than `step` get added samples: points already closer than that are checked as they are.
+ * With quaternions, travel also samples the shortest rotation at 5 degree intervals.
+ * `max` (none by default: the path checks keep every point) is a budget for previews: segments are then split
+ * coarser if the whole path would need more, and with more original points than `max` every k-th one is kept
+ * first (and the last).
  * The result carries `.sources`: the indices (in the result) of the points that were given, not added;
- * `.dropped`: how many given points were left out; `.step`: the longest step used (m). A caller must report the
- * last two when they are not 0 and `step`: the result is then coarser than the path that was authored.
+ * `.dropped`: how many given points were left out; `.step`: the longest step used (m). A caller that passes `max`
+ * must report the last two when they are not 0 and `step`: the result is then coarser than the path authored.
  */
-export function densify(points, { step = 0.005, max = 1000, quats } = {}) {
+export function densify(points, { step = 0.005, max = Infinity, quats } = {}) {
   let pts = points;
   if (pts.length > max) {
     const k = pts.length / (max - 1);
