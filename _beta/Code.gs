@@ -1,7 +1,7 @@
 // Run setup in the editor. A standalone project creates its own sheet once.
 const TAB = 'Web IDE beta';
 const HEADER = ['Requested at', 'Email', 'Robot or setup', 'Goal', 'Source', 'Consent'];
-const TERMS = 'beta-v1';
+const TERMS = 'beta-v2';
 
 function setup() {
   const props = PropertiesService.getScriptProperties();
