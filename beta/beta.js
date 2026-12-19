@@ -13,7 +13,7 @@
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    if (submit.disabled) return;
+    if (submit.disabled || !form.reportValidity()) return;
 
     const payload = Object.fromEntries(new FormData(form));
     payload.consent = form.elements.consent.checked;

@@ -14,11 +14,16 @@ function fixture(standalone = false) {
     getRange(r, c, count, width) {
       return {
         setBackground() {return this}, setFontWeight() {},
+        getValue: () => rows[r-1][c-1],
+        setValue: value => {rows[r-1][c-1] = value},
         getValues: () => rows.slice(r-1, r-1+count).map(row => row.slice(c-1, c-1+width)),
         createTextFinder(email) {
           return {
             matchEntireCell() {return this}, matchCase() {return this}, useRegularExpression() {return this},
-            findNext: () => rows.slice(r-1, r-1+count).find(row => row[c-1].toLowerCase() === email)
+            findNext: () => {
+              const index = rows.slice(r-1, r-1+count).findIndex(row => row[c-1].toLowerCase() === email);
+              return index < 0 ? null : {getRow: () => r + index};
+            }
           };
         }
       };
@@ -61,10 +66,10 @@ function fixture(standalone = false) {
 module.exports = fixture;
 
 if (require.main === module) {
-  assert(fixture(true).post({email: 'standalone@example.org', consent: true}).ok);
+  assert(fixture(true).post({email: 'standalone@example.org', consent: true, terms: 'beta-v1'}).ok);
   const {post, rows, props, sheet} = fixture();
-  const valid = {email: 'Luigi+TEST@example.org', consent: true, src: 'ig_petal', robot: '=1+1', goal: 'test'};
-  for (const bad of [{email:'invalid'}, {consent:false}, {contact:'bot'}, {robot:'a'.repeat(81)}, {goal:'a'.repeat(241)}]) {
+  const valid = {email: 'Luigi+TEST@example.org', consent: true, terms:'beta-v1', src: 'ig_petal', robot: '=1+1', goal: 'test'};
+  for (const bad of [{email:'invalid'}, {consent:false}, {terms:undefined}, {terms:false}, {terms:'old'}, {contact:'bot'}, {robot:'a'.repeat(81)}, {goal:'a'.repeat(241)}]) {
     const r = post({...valid, ...bad});
     assert(!r.ok && !r.discordUrl);
   }
@@ -76,6 +81,17 @@ if (require.main === module) {
   assert.equal(rows[1][1], 'luigi+test@example.org');
   assert.equal(rows[1][2], "'=1+1");
   assert.equal(rows[1][4], 'ig_petal');
+  assert.match(rows[1][5], /^Web IDE beta email v1 \| Terms beta-v1 \| \d{4}-.*Z$/);
+  rows[1][5] = 'Web IDE beta email v1';
+  assert(!post({...valid,terms:undefined}).ok);
+  assert.equal(rows[1][5], 'Web IDE beta email v1');
+  assert(post({...valid,src:'repeat'}).ok);
+  assert.equal(rows.length,2);
+  assert.equal(rows[1][4], 'ig_petal');
+  assert.match(rows[1][5], /Terms beta-v1/);
+  rows[1][5] = 'Web IDE beta email v1 | Terms beta-v1 | 2026-12-19T00:00:00.000Z';
+  assert(post(valid).ok);
+  assert.equal(rows[1][5], 'Web IDE beta email v1 | Terms beta-v1 | 2026-12-19T00:00:00.000Z');
   props.DISCORD_URL = 'https://discord.gg.evil.example/invite';
   assert(!post(valid).discordUrl);
   props.DISCORD_URL = saved.discordUrl;

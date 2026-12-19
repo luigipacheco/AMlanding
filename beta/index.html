@@ -14,8 +14,8 @@ share_image: /beta/web-ide.jpg
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="{{ '/assets/css/home.css' | relative_url }}">
-  <link rel="stylesheet" href="{{ '/beta/beta.css' | relative_url }}">
-  <script defer src="{{ '/beta/beta.js' | relative_url }}"></script>
+  <link rel="stylesheet" href="{{ '/beta/beta.css' | relative_url }}?v=3">
+  <script defer src="{{ '/beta/beta.js' | relative_url }}?v=3"></script>
 </head>
 <body class="beta">
   <header class="nav">
@@ -26,7 +26,7 @@ share_image: /beta/web-ide.jpg
     <div class="beta-intro">
       <div class="eyebrow">Animaquina / Early access</div>
       <h1>Web IDE <br>beta<span>.</span></h1>
-      <p>Program robots and simulate toolpaths in your browser. Sign up to get your Discord invite.</p>
+      <p>Program robots and simulate toolpaths in your browser. The beta download link is available on Discord.</p>
       <figure>
         <img src="{{ '/beta/web-ide.jpg' | relative_url }}" alt="A robot following a simulated print path in the Animaquina Web IDE">
       </figure>
@@ -45,6 +45,16 @@ share_image: /beta/web-ide.jpg
           <textarea id="beta-goal" name="goal" rows="2" placeholder="I want to print a vase in one continuous line." maxlength="240"></textarea>
 
           <input type="text" name="contact" tabindex="-1" autocomplete="off" aria-hidden="true" hidden>
+          <details class="beta-terms" id="beta-terms">
+            <summary>Review the Terms and Conditions</summary>
+            <div>
+              <h3>Web IDE beta terms</h3>
+              {% include beta-terms.html %}
+            </div>
+          </details>
+          <label class="beta-consent"><input type="checkbox" name="terms" value="beta-v1" required>
+            <span>I accept the <a href="{{ '/beta/terms/' | relative_url }}" target="_blank" rel="noopener">beta Terms and Conditions <span aria-hidden="true">↗</span></a>.</span>
+          </label>
           <label class="beta-consent"><input type="checkbox" name="consent" required>
             Animaquina can use my details to manage my signup and email me about the beta.
           </label>
@@ -61,7 +71,7 @@ share_image: /beta/web-ide.jpg
         <div id="beta-success" hidden>
           <div class="label-accent">Signup confirmed</div>
           <h2 tabindex="-1">You’re on the list.</h2>
-          <p>Join the Animaquina Discord for Web IDE beta updates, feedback and help from other testers.</p>
+          <p>Join the Animaquina Discord for the beta download link. We’d love to see your screenshots, videos, and projects there.</p>
           <a class="btn" id="beta-join" target="_blank" rel="noopener noreferrer">Join Discord <span aria-hidden="true">↗</span></a>
           <div class="beta-link">
             <input type="text" readonly aria-label="Discord invite link" id="beta-invite">

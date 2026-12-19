@@ -40,6 +40,21 @@
 }
 .beta input::placeholder, .beta textarea::placeholder { color: #666; }
 .beta textarea { resize: vertical; }
+.beta-terms { margin-top: .5rem; font-size: .83rem; line-height: 1.55; }
+.beta-terms summary {
+  cursor: pointer;
+  padding-block: .55rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}
+.beta-terms summary:hover { background: var(--color-accent); }
+.beta-terms div { padding: 1rem; background: var(--color-surface); border-left: 3px solid; }
+.beta-terms h3 { font-size: .96rem; line-height: 1.25; }
+.beta-terms ol { padding-left: 1.6rem; }
+.beta-terms li + li { margin-top: .7rem; }
+.beta-terms small { font-size: .75rem; }
+.beta .beta-terms + label.beta-consent { margin-top: 0; }
 .beta .beta-consent { display: flex; align-items: flex-start; gap: .75rem; font-size: .8rem; font-weight: 400; line-height: 1.5; }
 .beta input[type=checkbox] { flex: none; margin: 0; width: 1.25rem; height: 1.25rem; accent-color: var(--color-text); }
 .beta .btn { justify-content: space-between; width: 100%; margin-top: .8rem; min-height: 3.25rem; font-size: .85rem; }
@@ -50,6 +65,9 @@
 .beta-link .btn { flex: none; width: auto; margin: 0 0 0 -1px; font-size: .75rem; padding: .6rem .8rem; }
 .beta #beta-invite { font-size: .84rem; padding-inline: .55rem; }
 @media (max-width: 48rem) {
+  .beta form { gap: .35rem; }
+  .beta label:not(:first-child) { margin-top: .45rem; }
+  .beta-intro img { height: clamp(6rem, 27vw, 10rem); }
   .beta-link { display: grid; }
   .beta-link .btn { margin: -1px 0 0; justify-content: center; }
 }
@@ -74,3 +92,21 @@
   .beta textarea { min-height: 5.75rem; }
   .beta label:not(:first-child) { margin-top: 1rem; }
 }
+
+.beta .beta-consent span { color: inherit; font-size: inherit; }
+.beta-consent a, .beta-terms a, .terms-page li a { font-weight: 700; text-underline-offset: .15em; }
+.beta-consent a:hover, .beta-terms a:hover, .terms-page li a:hover { background: var(--color-accent); }
+.beta .terms-page {
+  display: block;
+  min-height: 0;
+  max-width: 48rem;
+  margin: auto;
+  padding: clamp(2rem, 6vw, 4rem) var(--gutter);
+  line-height: 1.6;
+}
+.terms-page h1 { font-size: clamp(2rem, 8vw, 4rem); }
+.terms-page ol { padding-left: 1.8rem; margin-block: 2rem; }
+.terms-page li { margin-bottom: 1.25rem; }
+.terms-page li::marker { font-weight: 700; }
+.terms-page small { display: block; margin-bottom: 1rem; }
+.terms-page .btn { max-width: 22rem; }

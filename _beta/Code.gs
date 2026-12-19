@@ -1,6 +1,7 @@
 // Run setup in the editor. A standalone project creates its own sheet once.
 const TAB = 'Web IDE beta';
 const HEADER = ['Requested at', 'Email', 'Robot or setup', 'Goal', 'Source', 'Consent'];
+const TERMS = 'beta-v1';
 
 function setup() {
   const props = PropertiesService.getScriptProperties();
@@ -43,7 +44,7 @@ function doPost(e) {
     const raw = e.postData.contents;
     if (typeof raw !== 'string' || raw.length > 4096) throw Error('Invalid request.');
     const input = JSON.parse(raw);
-    if (!input || input.contact || input.consent !== true || typeof input.email !== 'string') {
+    if (!input || input.contact || input.consent !== true || input.terms !== TERMS || typeof input.email !== 'string') {
       throw Error('Invalid signup.');
     }
     const email = input.email.trim().toLowerCase();
@@ -66,9 +67,19 @@ function doPost(e) {
       const rows = tab.getLastRow() - 1;
       const found = rows && tab.getRange(2, 2, rows, 1).createTextFinder(email)
         .matchEntireCell(true).matchCase(false).useRegularExpression(false).findNext();
+      const now = new Date();
+      const marker = 'Web IDE beta email v1 | Terms ' + TERMS + ' | ';
+      const consent = marker + now.toISOString();
       if (!found) {
-        tab.appendRow([new Date(), email, robot, goal, src, 'Web IDE beta email v1']);
+        tab.appendRow([now, email, robot, goal, src, consent]);
         SpreadsheetApp.flush();
+      } else {
+        // A returning tester can accept the terms without losing their original signup.
+        const cell = tab.getRange(found.getRow(), HEADER.length);
+        if (!String(cell.getValue()).startsWith(marker)) {
+          cell.setValue(consent);
+          SpreadsheetApp.flush();
+        }
       }
     } finally {
       lock.releaseLock();

@@ -1,0 +1,29 @@
+---
+layout: none
+permalink: /beta/terms/
+title: Web IDE beta Terms and Conditions
+share_description: Read the Animaquina Web IDE beta terms, including how to share your screenshots, videos, and projects.
+share_image: /beta/web-ide.jpg
+---
+<!doctype html>
+<html lang="en">
+<head>
+  {% include meta.html %}
+  <link rel="canonical" href="{{ page.url | absolute_url }}">
+  <link rel="icon" href="{{ site.favicon-url | relative_url }}">
+  <link rel="stylesheet" href="{{ '/assets/css/home.css' | relative_url }}">
+  <link rel="stylesheet" href="{{ '/beta/beta.css' | relative_url }}?v=3">
+</head>
+<body class="beta">
+  <header class="nav">
+    <a class="brand" href="{{ '/' | relative_url }}">{{ site.title }}</a>
+    <a class="beta-home" href="{{ '/beta/' | relative_url }}"><span aria-hidden="true">←</span> Beta signup</a>
+  </header>
+  <main class="terms-page">
+    <div class="eyebrow">Web IDE beta / Version 1</div>
+    <h1>Terms and Conditions<span>.</span></h1>
+    {% include beta-terms.html %}
+    <a class="btn" href="{{ '/beta/' | relative_url }}">Go to beta signup <span aria-hidden="true">→</span></a>
+  </main>
+</body>
+</html>
