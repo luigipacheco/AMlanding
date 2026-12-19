@@ -8,8 +8,8 @@
 {% assign page-description = page.description %}
 {% assign page-image = page.post-image | absolute_url %}
 {% else %}
-{% assign page-description = site.description %}
-{% assign page-image = site.site-image | absolute_url %}
+{% assign page-description = page.share_description | default: site.description %}
+{% assign page-image = page.share_image | default: site.site-image | absolute_url %}
 {% endif %}
 
 <meta charset="UTF-8">

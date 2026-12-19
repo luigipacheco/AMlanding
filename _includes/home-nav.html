@@ -6,6 +6,7 @@
     <a href="#tutorials">Tutorials</a>
     <a href="#cells">Cells</a>
     <a href="#services">Services</a>
+    {% if site.beta_signup_url and site.beta_signup_url != "" %}<a class="beta-nav" href="{{ '/beta/' | relative_url }}">Web IDE Beta</a>{% endif %}
     <a class="cta" href="#download">Download</a>
   </nav>
 </header>

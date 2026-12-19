@@ -5,6 +5,7 @@
   </div>
   <div>
     <h4>Site</h4>
+    {% if site.beta_signup_url and site.beta_signup_url != "" %}<a href="{{ '/beta/' | relative_url }}">Join the Web IDE beta</a>{% endif %}
     <a href="#hero">Index</a><a href="#about">Manifesto</a><a href="#features">Platform</a>
     <a href="#tutorials">Tutorials</a><a href="#cells">Cells</a><a href="#services">Services</a><a href="#download">Download</a>
   </div>

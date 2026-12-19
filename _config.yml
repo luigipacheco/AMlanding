@@ -19,6 +19,9 @@ site-keywords: robotics, physical ai, digital twin, industrial robots, simulatio
 favicon-url: /assets/images/favicon.ico
 
 
+# Beta registration. Set the public Apps Script /exec URL after setup in _beta/.
+beta_signup_url: "https://script.google.com/macros/s/AKfycbyi8tEfBHyzztnhV-bcMKv5ZTh3LNcJ7KwDmCVjvxd4gObsuUCUWuWKhE07_PNpoEGg/exec"
+
 # Landing page CTAs
 download-url: "https://github.com/luigipacheco/animaquina/releases/latest"
 demo-url: "https://www.youtube.com/watch?v=fK9M8f3fa6o"
